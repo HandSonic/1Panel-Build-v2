@@ -5,6 +5,34 @@ import discover_inputs as discovery
 import resolved_contract as resolved
 from contextlib import contextmanager
 from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import OpenerDirector
+
+
+class VendorReadTests(unittest.TestCase):
+    def test_transient_source_failure_retries_the_same_pinned_file(self):
+        import io
+        commit = '1' * 40
+        url = f'https://raw.githubusercontent.com/1Panel-dev/1Panel/{commit}/frontend/.npmrc'
+        response = io.BytesIO(b'engine-strict=true\n')
+        response.geturl = lambda: url
+        busy = HTTPError(url, 503, 'Backend.max_conn reached', {}, None)
+        with patch('time.sleep'), patch.object(OpenerDirector, 'open', side_effect=[busy, response]) as get:
+            data = discovery.Vendor().source(discovery.SOURCE, commit, 'frontend/.npmrc', optional=True)
+        self.assertEqual(data, b'engine-strict=true\n')
+        self.assertEqual([call.args[0].full_url for call in get.call_args_list], [url, url])
+
+    def test_optional_source_only_treats_404_as_absent(self):
+        url = 'https://raw.githubusercontent.com/1Panel-dev/1Panel/' + '1' * 40 + '/.npmrc'
+        for status, attempts in ((503, 3), (403, 1), (404, 1)):
+            errors = [HTTPError(url, status, 'unavailable', {}, None) for _ in range(attempts)]
+            with self.subTest(status=status), patch('time.sleep'), patch.object(OpenerDirector, 'open', side_effect=errors) as get:
+                if status == 404:
+                    self.assertIsNone(discovery.Vendor().read(url, optional=True))
+                else:
+                    with self.assertRaisesRegex(ValueError, f'HTTP {status}'):
+                        discovery.Vendor().read(url, optional=True)
+                self.assertEqual(get.call_count, attempts)
 
 class FakeVendor:
  def __init__(self):

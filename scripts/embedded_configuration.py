@@ -3,7 +3,8 @@
 import hashlib,re
 from pathlib import Path
 from functools import lru_cache
-from urllib.request import build_opener, HTTPRedirectHandler
+from urllib.request import HTTPRedirectHandler
+from vendor_http import open_vendor_get
 from semantic_configuration import production
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -12,7 +13,7 @@ class NoVendorRedirect(HTTPRedirectHandler):
         raise ValueError('Vendor configuration redirect rejected')
 
 def open_vendor_source(url):
-    return build_opener(NoVendorRedirect()).open(url,timeout=30)
+    return open_vendor_get(url, NoVendorRedirect(), timeout=30)
 
 @lru_cache(maxsize=64)
 def fetch_vendor_source(commit,component,source_path,source_bytes,source_sha256):
