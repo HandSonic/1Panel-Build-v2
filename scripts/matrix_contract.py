@@ -189,6 +189,13 @@ def effective_jobs(jobs, run_id, attempt, head_sha=None):
         if key in seen or job['id'] in ids:
             raise ValueError('Duplicate job execution: ' + str(name))
         seen.add(key); ids.add(job['id'])
+        # If prepare failed before matrix expansion, filter=all retains a
+        # skipped template from that attempt alongside the rerun's real jobs.
+        if (job_attempt < attempt and name == 'compile (${{ matrix.arch }})' and
+            job.get('status') == 'completed' and job.get('conclusion') == 'skipped' and
+            job.get('steps') == [] and 'runner_id' in job and job['runner_id'] is None and
+            job.get('runner_name') is None):
+            continue
         grouped.setdefault(name, []).append(job)
     return [latest_executed_job(rows) for rows in grouped.values()]
 

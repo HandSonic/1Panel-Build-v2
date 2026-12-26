@@ -235,6 +235,36 @@ class InheritedJobCopyTests(unittest.TestCase):
                  for arch in value['requested_architectures']}
         return value,run,jobs,results,original,inherited
 
+    def test_prepare_retry_ignores_only_an_earlier_unexpanded_skipped_matrix(self):
+        value,run,jobs,results,original,inherited=self.fixture()
+        jobs.remove(inherited)
+        original['run_attempt']=results['amd64']['producer_run_attempt']=2
+        # Run #730: the first prepare failed before the compile matrix expanded.
+        prior=dict(jobs[1],id=70,run_attempt=1,conclusion='failure')
+        placeholder=dict(prior,id=71,name='compile (${{ matrix.arch }})',conclusion='skipped',
+                         steps=[],runner_id=None,runner_name=None,created_at='2026-12-25T15:24:50Z',
+                         completed_at='2026-12-25T15:24:49Z')
+        rows=[prior,placeholder]+jobs
+        api=unittest.mock.Mock(return_value={'jobs':rows,'total_count':len(rows)})
+        history=m.read_jobs(api,m.REPOSITORY,10)
+        api.assert_called_once_with(f'repos/{m.REPOSITORY}/actions/runs/10/jobs?filter=all&per_page=100&page=1')
+        def recorded(history):
+            return m.collect_recorded(history,results,value['requested_architectures'],10,2,
+                                      'a'*40,'a'*40,'10-44',value['version'])
+        self.assertEqual(recorded(history),value['outcomes'])
+        self.assertEqual(m.verify_jobs(value,run,history,'a'*40),['amd64'])
+        for change in (dict(run_attempt=2),dict(name='compile (riscv64)'),dict(name='compile (unknown)'),
+                       dict(status='queued'),dict(conclusion='failure'),dict(steps=[{'name':'Package'}]),
+                       dict(runner_id=42),dict(runner_name='worker'),dict(head_sha='b'*40),dict(id=70)):
+            changed=[prior,placeholder|change]+jobs
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError):recorded(changed)
+                with self.assertRaises(ValueError):m.verify_jobs(value,run,changed,'a'*40)
+        with self.assertRaisesRegex(ValueError,'Unrequested architecture jobs'):
+            recorded([{k:v for k,v in placeholder.items() if k!='runner_id'}]+jobs)
+        with self.assertRaises(m.PendingJobs):
+            recorded([job for job in history if job['name']!='compile (amd64)'])
+
     def test_copied_success_keeps_record_and_historical_producer_bound_to_original_job(self):
         for group in (None,0):
             value,run,jobs,results,original,inherited=self.fixture()
