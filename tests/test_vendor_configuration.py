@@ -1,6 +1,8 @@
 import hashlib
 import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -40,6 +42,31 @@ class VendorConfigurationTests(unittest.TestCase):
             self.assertEqual(self.fetch(),self.source)
             opener.assert_called_once_with(f'https://raw.githubusercontent.com/1Panel-dev/1Panel/{self.commit}/core/cmd/server/conf/app.yaml')
             self.assertEqual(sizes,[len(self.source)+1])
+
+    def test_prepared_checkout_uses_the_pinned_blob_after_yaml_was_rewritten(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(ec, 'open_vendor_source') as remote:
+            root = Path(td)
+            path = root / 'core/cmd/server/conf/app.yaml'
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.source)
+            def git(*args):
+                return subprocess.check_output(['git', '-C', td, *args], text=True).strip()
+            git('init', '-q')
+            git('add', 'core')
+            git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'source')
+            commit = git('rev-parse', 'HEAD')
+            vendor = FakeVendor()
+            vendor.files['core/cmd/server/conf/app.yaml'] = self.source
+            vendor.commit = lambda *args: commit
+            install_fixture(root, fixture(vendor=vendor))
+            normalized = production(self.source, 'v2.99.0', 'core', 'stable')
+            path.write_bytes(normalized)
+            with patch.dict(os.environ, {'PANEL_SOURCE_CHECKOUT': td}):
+                self.assertEqual(ec.expected_bytes('v2.99.0', 'core', root), (self.source, normalized, commit))
+            for invalid in (dict(source_bytes=1), dict(source_sha256='0'*64), dict(commit='0'*40)):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    self.fetch(checkout=td, **(dict(commit=commit) | invalid))
+            remote.assert_not_called()
 
     def test_invalid_identity_never_opens_network(self):
         with patch.object(ec,'open_vendor_source') as opener:

@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 import re
 from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, Request
+from vendor_http import open_vendor_get
 from semantic_configuration import production
 from frontend_lock_origins import validate_lock_origins
 from installer_resources import ARCHIVE_RESOURCES, MODERN, archive_resources
@@ -57,7 +58,7 @@ class Vendor:
             headers = {'User-Agent': '1Panel-build-input-discovery', 'Accept': 'application/vnd.github+json'}
             if url.startswith('https://api.github.com/repos/1Panel-dev/') and os.environ.get('GH_TOKEN'):
                 headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
-            with build_opener(NoRedirect()).open(Request(url, headers=headers), timeout=30) as response:
+            with open_vendor_get(Request(url, headers=headers), NoRedirect(), timeout=30) as response:
                 if response.geturl() != url:
                     raise ValueError('Discovery redirect rejected')
                 data = response.read(limit + 1)
@@ -72,7 +73,8 @@ class Vendor:
     def open(self, url):
         if not url.startswith('https://resource.fit2cloud.com/1panel/package/v2/'):
             raise ValueError('Unsupported archive origin')
-        response = build_opener(NoRedirect()).open(Request(url, headers={'User-Agent': '1Panel-build-input-discovery'}), timeout=45)
+        request = Request(url, headers={'User-Agent': '1Panel-build-input-discovery'})
+        response = open_vendor_get(request, NoRedirect(), timeout=45)
         if response.geturl() != url:
             response.close()
             raise ValueError('Official resource redirect rejected')

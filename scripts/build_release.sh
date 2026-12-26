@@ -12,4 +12,4 @@ for ARCH in $TARGET_ARCHES; do
     GOARM="$GOARM" python3 "$TOOLS/go_arch_compat.py" "$GOARCH"
     python3 "$TOOLS/package_release.py" package "$PWD" "$VERSION" "$ARCH"
 done
-python3 "$TOOLS/package_release.py" finalize "$PWD" "$VERSION" "$TARGET_ARCHES"
+PANEL_SOURCE_CHECKOUT="$PWD" python3 "$TOOLS/package_release.py" finalize "$PWD" "$VERSION" "$TARGET_ARCHES"
